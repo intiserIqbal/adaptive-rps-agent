@@ -7,6 +7,8 @@ APP_PATH = Path(__file__).resolve().parents[1] / "app.py"
 
 def test_home_navigation_and_live_arena_move():
     app = AppTest.from_file(str(APP_PATH), default_timeout=30).run()
+    assert any("data:image/gif;base64," in markdown.value for markdown in app.markdown)
+
     app.button(key="home_chip_LiveArena").click().run()
 
     assert app.session_state["nav"] == "Live Arena"

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import mimetypes
 from pathlib import Path
 
 import altair as alt
@@ -61,6 +62,15 @@ st.markdown(
     }}
     .stMarkdown p, .stMarkdown li {{
         overflow-wrap: anywhere;
+    }}
+    .home-intro img {{
+        display: block;
+        width: 80%;
+        max-width: 960px;
+        height: auto;
+        margin: 20px auto;
+        border: 2px solid #111111;
+        box-shadow: 4px 4px 0 #111111;
     }}
     h1, h2, h3, .hero-title {{
         font-family: 'Silkscreen', 'Space Mono', monospace !important;
@@ -124,7 +134,8 @@ def _cached_b64(name: str) -> str | None:
 
 def _data_uri(name: str) -> str:
     b64 = _cached_b64(name)
-    return f"data:image/png;base64,{b64}" if b64 else ""
+    mime_type = mimetypes.guess_type(name)[0] or "application/octet-stream"
+    return f"data:{mime_type};base64,{b64}" if b64 else ""
 
 
 # ---------------------------------------------------------------------------
@@ -404,9 +415,14 @@ if active_page == "Home":
                 help=None,
             )
 
-    intro_video = ASSETS_DIR / "adaptive-rps-intro.mp4"
-    if intro_video.is_file():
-        st.video(str(intro_video))
+    intro_image = _data_uri("intro.gif")
+    if intro_image:
+        st.markdown(
+            "<div class='home-intro'>"
+            f"<img src='{intro_image}' alt='Adaptive RPS Agent introduction'>"
+            "</div>",
+            unsafe_allow_html=True,
+        )
 
     st.info(
         "Start with **Live Arena** to play. Choose **Benchmarks** to run repeatable "
