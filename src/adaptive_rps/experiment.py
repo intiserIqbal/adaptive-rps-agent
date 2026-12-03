@@ -95,6 +95,7 @@ def run_match(
             "round": round_number,
             "agent_move": agent_move,
             "opponent_move": opponent_move,
+            "predicted_move": predicted,
             "outcome": result,
             "win_rate": wins / round_number,
             "prediction_accuracy": correct / predictions if predictions else float("nan"),
@@ -133,17 +134,20 @@ def run_experiments(
             for agent_name, agent_factory in agent_factories:
                 agent = agent_factory(seed * 100 + 11)
                 opponent = opponent_factory(seed * 100 + 29)
-                frames.append(
-                    run_match(
-                        agent,
-                        opponent,
-                        rounds,
-                        seed,
-                        opponent_name,
-                        agent_name,
-                        rolling_window=rolling_window,
-                    )
+                match_results = run_match(
+                    agent,
+                    opponent,
+                    rounds,
+                    seed,
+                    opponent_name,
+                    agent_name,
+                    rolling_window=rolling_window,
                 )
+                match_results["rounds_per_match"] = rounds
+                match_results["switch_round"] = switch_round
+                match_results["agent_rng_seed"] = seed * 100 + 11
+                match_results["opponent_rng_seed"] = seed * 100 + 29
+                frames.append(match_results)
     return pd.concat(frames, ignore_index=True)
 
 
@@ -272,14 +276,16 @@ def evaluate_adaptation(
             if post_rounds > 0 else float("nan")
         )
 
-        # Prediction accuracy (only defined when predicted moves are made)
-        pre_pred_rows = pre_group[pre_group["prediction_accuracy"].notna()]
-        pre_accuracy = pre_pred_rows["prediction_accuracy"].iloc[-1] if not pre_pred_rows.empty else float("nan")
+        def phase_accuracy(phase: pd.DataFrame) -> float:
+            if not {"predicted_move", "opponent_move"}.issubset(phase.columns):
+                return float("nan")
+            predictions = phase[phase["predicted_move"].notna()]
+            if predictions.empty:
+                return float("nan")
+            return float(predictions["predicted_move"].eq(predictions["opponent_move"]).mean())
 
-        if "prediction_accuracy" in post_group.columns and post_group["prediction_accuracy"].notna().any():
-            post_accuracy = post_group["prediction_accuracy"].iloc[-1]
-        else:
-            post_accuracy = float("nan")
+        pre_accuracy = phase_accuracy(pre_group)
+        post_accuracy = phase_accuracy(post_group)
 
         # Adaptation latency is measured on post-switch outcomes only. The match-level
         # rolling_win_rate column is not used here: just after the switch its window is

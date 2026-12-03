@@ -22,6 +22,10 @@ def test_experiment_shape_and_reproducibility():
     first = run_experiments(rounds=10, seeds=1, switch_round=5)
     second = run_experiments(rounds=10, seeds=1, switch_round=5)
     assert len(first) == 10 * 1 * 5 * 5
+    assert first["rounds_per_match"].eq(10).all()
+    assert first["switch_round"].eq(5).all()
+    assert first["agent_rng_seed"].eq(11).all()
+    assert first["opponent_rng_seed"].eq(29).all()
     assert first[["agent_move", "opponent_move", "outcome"]].equals(
         second[["agent_move", "opponent_move", "outcome"]]
     )
@@ -153,6 +157,25 @@ def test_evaluate_adaptation_latency_excludes_pre_switch_rounds():
     assert adapt_df["adaptation_latency"].iloc[0] == 35
 
 
+def test_evaluate_adaptation_accuracy_uses_only_each_phase():
+    results = pd.DataFrame({
+        "seed": [0] * 8,
+        "opponent": ["Strategy switch"] * 8,
+        "agent": ["Predictor"] * 8,
+        "round": range(1, 9),
+        "outcome": ["win"] * 4 + ["loss"] * 4,
+        "predicted_move": ["rock"] * 8,
+        "opponent_move": ["rock"] * 4 + ["paper"] * 4,
+        # This is cumulative accuracy and must not be used for post-switch accuracy.
+        "prediction_accuracy": [1.0] * 4 + [0.8, 2 / 3, 4 / 7, 0.5],
+    })
+
+    adaptation = evaluate_adaptation(results, switch_round=4)
+
+    assert adaptation["pre_switch_accuracy"].iloc[0] == 1.0
+    assert adaptation["post_switch_accuracy"].iloc[0] == 0.0
+
+
 def test_evaluate_adaptation_latency_on_real_experiment():
     window = 20
     results = run_experiments(rounds=300, seeds=3, switch_round=150)
@@ -174,6 +197,14 @@ def test_export_results(tmp_path: Path):
     assert files["summary_csv"].exists()
     assert files["raw_csv"].stat().st_size > 0
     assert files["summary_csv"].stat().st_size > 0
+    exported = pd.read_csv(files["raw_csv"])
+    assert {
+        "predicted_move",
+        "rounds_per_match",
+        "switch_round",
+        "agent_rng_seed",
+        "opponent_rng_seed",
+    }.issubset(exported.columns)
 
 
 def test_edge_cases():
