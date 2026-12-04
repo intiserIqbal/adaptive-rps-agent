@@ -77,6 +77,7 @@ To maintain experimental validity:
   * *Why post-switch rounds only:* immediately after the switch, an ordinary rolling window is still filled with pre-switch outcomes, so an agent that was winning before the switch would appear to recover in one round. Consequently the smallest possible latency is $k$.
   * *Why a sustain requirement:* a non-learning agent can reach $\tau$ in a single window by chance. Requiring the level to hold for $h$ rounds reduces these false recoveries; the random baseline's remaining success rate is the noise floor against which the learning agents should be read.
 * **Adaptation Success Rate:** Fraction of seeds in which a latency is defined.
+* **Pre-/Post-Switch Prediction Accuracy:** Accuracy calculated only over explicit predictions made within the corresponding phase. Post-switch accuracy must not reuse cumulative match accuracy that includes pre-switch rounds.
 
 ### 6.4 Aggregation Across Seeds
 * **Mean Performance:** $\bar{x} = \frac{1}{S} \sum_{s=1}^S x_s$
@@ -111,6 +112,8 @@ print(adaptation)
 # Export machine-readable CSVs
 export_results(results, output_dir="results", prefix="run_300r_5s")
 ```
+
+Round-level results record each prediction, experiment seed, agent/opponent RNG seeds, rounds per match, and strategy switch round. The dashboard also provides a separate adaptation-summary CSV for strategy-switch runs.
 
 ### Launching the Interactive Dashboard
 ```powershell
