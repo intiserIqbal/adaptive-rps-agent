@@ -50,6 +50,10 @@ To maintain experimental validity:
 * Only after the outcome is settled does the agent receive $m_t$ via `agent.observe(m_t)`.
 * Every agent-opponent pair is evaluated for identical round counts across deterministic seed schedules.
 
+**Stateful agent contract.** Agents learn only through `observe()`; their model lives inside the agent object. `choose(history)` takes the history for interface compatibility but does not rebuild the model from it. Each round must therefore be exactly one `choose()` followed by exactly one `observe()` with the revealed move, and each match must use a fresh agent. Skipping `observe()` leaves the agent on stale state, and calling it twice double-counts a move. To inspect what an agent learned in a benchmark, replay the opponent moves of **one** match (one agent, opponent and seed) into a fresh agent. Concatenating several seeds' moves would create transitions between matches that never occurred. `experiment.match_opponent_moves` returns one match's moves, and the dashboard's Model Brain page uses it with a seed selector. The full contract is documented in `adaptive_rps/models.py`.
+
+**Input validation.** `run_experiments` rejects invalid settings before any match runs: `rounds`, `seeds` and `rolling_window` must be at least 1, `switch_round` must satisfy $1 \le K < N$ so that both strategies are played, and `selected_agents` must be `None` (all agents) or a non-empty list of known agent names.
+
 ---
 
 ## 6. Metric Definitions
@@ -82,8 +86,10 @@ To maintain experimental validity:
 ### 6.4 Aggregation Across Seeds
 * **Mean Performance:** $\bar{x} = \frac{1}{S} \sum_{s=1}^S x_s$
 * **Sample Standard Deviation:** $s = \sqrt{\frac{1}{S-1} \sum_{s=1}^S (x_s - \bar{x})^2}$
-* **95% Confidence Interval (Half-width):**
-  $$\text{CI}_{95} = 1.96 \cdot \frac{s}{\sqrt{S}}$$
+* **95% Confidence Interval (Half-width):** a Student's $t$ interval for the mean across seeds,
+  $$\text{CI}_{95} = t_{0.975,\,S-1} \cdot \frac{s}{\sqrt{S}}$$
+  The $t$ critical value is used instead of the normal value 1.96 because the seed counts are small. For example, $t_{0.975,4} = 2.78$ at $S = 5$, so 1.96 would make the interval about 30% too narrow. The interval assumes the per-seed results are roughly normally distributed, and it is an approximation for bounded metrics such as win rate.
+* **Single seed:** with $S = 1$, between-seed variability cannot be measured. The standard deviation and CI are reported as unavailable (`NaN`, shown as "n/a" in the dashboard), not as zero, which would wrongly suggest certainty. A metric that is undefined for every seed, such as the random baseline's prediction accuracy, also has no std or CI.
 
 ---
 

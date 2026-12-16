@@ -8,10 +8,12 @@ from adaptive_rps.experiment import (
     adaptation_latency,
     evaluate_adaptation,
     export_results,
+    match_opponent_moves,
     run_experiments,
     run_match,
     summarize,
     summarize_adaptation,
+    t_critical_95,
     validate_experiment_fairness,
 )
 from adaptive_rps.models import FrequencyAgent, RandomAgent
@@ -221,3 +223,90 @@ def test_edge_cases():
     single_round = run_match(agent, opponent, rounds=1, seed=1, opponent_name="R", agent_name="R")
     assert len(single_round) == 1
     assert single_round["round"].iloc[0] == 1
+
+
+def test_summarize_reports_no_variability_for_one_seed():
+    summary = summarize(run_experiments(rounds=10, seeds=1, switch_round=5))
+
+    # One seed cannot measure between-seed variability: report it as unavailable,
+    # never as a zero that suggests certainty.
+    for column in [
+        "std_win_rate", "ci95_win_rate", "std_reward", "ci95_reward",
+        "std_prediction_accuracy", "ci95_prediction_accuracy",
+    ]:
+        assert summary[column].isna().all(), column
+    assert summary["mean_win_rate"].notna().all()
+
+
+def test_summarize_uses_t_based_confidence_interval():
+    results = run_experiments(rounds=20, seeds=3, switch_round=10)
+    summary = summarize(results)
+    final = results[results["round"] == 20]
+
+    row = summary[
+        (summary["opponent"] == "Biased (rock-heavy)") & (summary["agent"] == "Frequency model")
+    ].iloc[0]
+    win_rates = final[
+        (final["opponent"] == "Biased (rock-heavy)") & (final["agent"] == "Frequency model")
+    ]["win_rate"]
+
+    expected = 4.302653 * win_rates.std(ddof=1) / math.sqrt(3)
+    assert row["ci95_win_rate"] == pytest.approx(expected)
+    # The random baseline never predicts, so its accuracy has no spread to report.
+    random_rows = summary[summary["agent"] == "Random baseline"]
+    assert random_rows["std_prediction_accuracy"].isna().all()
+    assert random_rows["ci95_prediction_accuracy"].isna().all()
+
+
+def test_t_critical_95_matches_student_t():
+    stats = pytest.importorskip("scipy.stats")
+    for df in range(1, 31):
+        assert t_critical_95(df) == pytest.approx(stats.t.ppf(0.975, df), abs=1e-6)
+    for df in [31, 40, 60, 100, 1000, 100_000]:
+        assert t_critical_95(df) == pytest.approx(stats.t.ppf(0.975, df), abs=1e-4)
+    with pytest.raises(ValueError, match="df must be at least 1"):
+        t_critical_95(0)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"seeds": 0}, "seeds must be at least 1"),
+        ({"rounds": 0}, "rounds must be at least 1"),
+        ({"rolling_window": 0}, "rolling_window must be at least 1"),
+        ({"rounds": 10, "switch_round": 0}, "switch_round must be between 1 and rounds - 1"),
+        ({"rounds": 10, "switch_round": 10}, "switch_round must be between 1 and rounds - 1"),
+        ({"selected_agents": []}, "selected_agents is empty"),
+        ({"selected_agents": ["Frequency model", "Nope"]}, "Unknown agent name.*'Nope'"),
+    ],
+)
+def test_run_experiments_rejects_invalid_settings(kwargs, message):
+    settings = {"rounds": 10, "seeds": 1, "switch_round": 5} | kwargs
+    with pytest.raises(ValueError, match=message):
+        run_experiments(**settings)
+
+
+def test_run_experiments_rejects_agent_name_as_plain_string():
+    with pytest.raises(TypeError, match="not a single string"):
+        run_experiments(rounds=10, seeds=1, switch_round=5, selected_agents="Frequency model")
+
+
+def test_match_opponent_moves_returns_one_seed_in_round_order():
+    results = run_experiments(
+        rounds=12, seeds=3, switch_round=6, selected_agents=["First-order Markov model"]
+    )
+
+    moves = match_opponent_moves(results, "First-order Markov model", "Strategy switch", seed=1)
+
+    expected = results[
+        (results["opponent"] == "Strategy switch") & (results["seed"] == 1)
+    ].sort_values("round")["opponent_move"].tolist()
+    assert moves == expected
+    assert len(moves) == 12  # one match, not 3 seeds x 12 rounds
+
+    with pytest.raises(ValueError, match="No benchmark match"):
+        match_opponent_moves(results, "First-order Markov model", "Strategy switch", seed=7)
+    with pytest.raises(ValueError, match="do not form a single match"):
+        match_opponent_moves(
+            pd.concat([results, results]), "First-order Markov model", "Strategy switch", seed=1
+        )

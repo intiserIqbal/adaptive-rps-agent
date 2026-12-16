@@ -10,6 +10,7 @@ import pandas as pd
 
 from adaptive_rps.game import Move, outcome
 from adaptive_rps.models import (
+    Agent,
     DecayMarkovAgent,
     FrequencyAgent,
     Markov2Agent,
@@ -24,7 +25,7 @@ from adaptive_rps.opponents import (
     WSLSOpponent,
 )
 
-AgentFactory = Callable[[int], object]
+AgentFactory = Callable[[int], Agent]
 OpponentFactory = Callable[[int, int], object]
 
 DEFAULT_AGENT_FACTORIES: list[tuple[str, AgentFactory]] = [
@@ -37,7 +38,7 @@ DEFAULT_AGENT_FACTORIES: list[tuple[str, AgentFactory]] = [
 
 
 def run_match(
-    agent,
+    agent: Agent,
     opponent,
     rounds: int,
     seed: int,
@@ -46,6 +47,9 @@ def run_match(
     rolling_window: int = 20,
 ) -> pd.DataFrame:
     """Run a match; the agent must choose before the opponent's current move is revealed.
+
+    Follows the agent contract in ``adaptive_rps.models``: ``choose()`` then
+    ``observe()`` once per round, so ``agent`` should be fresh for each match.
 
     Includes round-by-round cumulative outcomes as well as rolling window performance
     to monitor transient dynamics and adaptation behavior.
@@ -109,6 +113,34 @@ def run_match(
     return pd.DataFrame(rows)
 
 
+def _select_agent_factories(
+    selected_agents: Sequence[str] | None,
+) -> list[tuple[str, AgentFactory]]:
+    """Return the default agent factories named in ``selected_agents`` (all if None)."""
+    if selected_agents is None:
+        return list(DEFAULT_AGENT_FACTORIES)
+    if isinstance(selected_agents, str):
+        raise TypeError(
+            "selected_agents must be a list of agent names, not a single string; "
+            f"use [{selected_agents!r}] to select one agent"
+        )
+
+    known = [name for name, _ in DEFAULT_AGENT_FACTORIES]
+    requested = list(selected_agents)
+    if not requested:
+        raise ValueError(
+            "selected_agents is empty; pass None to run every agent, or choose from: "
+            + ", ".join(known)
+        )
+    unknown = [name for name in requested if name not in known]
+    if unknown:
+        raise ValueError(
+            f"Unknown agent name(s): {', '.join(map(repr, unknown))}. "
+            "Choose from: " + ", ".join(known)
+        )
+    return [(name, factory) for name, factory in DEFAULT_AGENT_FACTORIES if name in requested]
+
+
 def run_experiments(
     rounds: int = 300,
     seeds: int = 5,
@@ -116,11 +148,28 @@ def run_experiments(
     rolling_window: int = 20,
     selected_agents: Sequence[str] | None = None,
 ) -> pd.DataFrame:
-    """Compare agents across opponent types and independent seeds."""
-    agent_factories = [
-        (name, factory) for name, factory in DEFAULT_AGENT_FACTORIES
-        if selected_agents is None or name in selected_agents
-    ]
+    """Compare agents across opponent types and independent seeds.
+
+    ``switch_round`` is the last round the strategy-switch opponent plays its first
+    strategy, so it must leave at least one round on each side of the switch:
+    ``1 <= switch_round < rounds``. ``selected_agents`` takes names from
+    ``DEFAULT_AGENT_FACTORIES``; ``None`` runs all of them.
+
+    Raises ValueError (or TypeError for a bare string of agent names) on invalid
+    settings, before any match is played.
+    """
+    if rounds < 1:
+        raise ValueError(f"rounds must be at least 1 (got {rounds})")
+    if seeds < 1:
+        raise ValueError(f"seeds must be at least 1 (got {seeds})")
+    if rolling_window < 1:
+        raise ValueError(f"rolling_window must be at least 1 (got {rolling_window})")
+    if not 1 <= switch_round < rounds:
+        raise ValueError(
+            f"switch_round must be between 1 and rounds - 1 ({rounds - 1}) so that the "
+            f"strategy-switch opponent plays both strategies (got {switch_round})"
+        )
+    agent_factories = _select_agent_factories(selected_agents)
     opponent_factories = [
         ("Random", lambda seed: RandomOpponent(seed)),
         ("Biased (rock-heavy)", lambda seed: BiasedOpponent(seed)),
@@ -151,43 +200,116 @@ def run_experiments(
     return pd.concat(frames, ignore_index=True)
 
 
+def match_opponent_moves(
+    results: pd.DataFrame,
+    agent_name: str,
+    opponent_name: str,
+    seed: int,
+) -> list[Move]:
+    """Return the opponent's moves, in round order, from one benchmark match.
+
+    A match is identified by agent, opponent *and* seed. Replaying these moves into a
+    fresh agent through ``observe()`` reproduces what that agent learned in the match.
+    Concatenating several seeds' moves instead would create transitions (the last move
+    of one match followed by the first of the next) that never happened in any match.
+
+    Raises ValueError if no such match exists or the rows do not form one match.
+    """
+    match = results[
+        (results["agent"] == agent_name)
+        & (results["opponent"] == opponent_name)
+        & (results["seed"] == seed)
+    ].sort_values("round")
+    if match.empty:
+        raise ValueError(
+            f"No benchmark match for agent {agent_name!r}, opponent {opponent_name!r}, seed {seed}"
+        )
+    expected_rounds = list(range(1, len(match) + 1))
+    if match["round"].tolist() != expected_rounds:
+        raise ValueError(
+            f"Rows for agent {agent_name!r}, opponent {opponent_name!r}, seed {seed} "
+            "do not form a single match (rounds are missing or repeated)"
+        )
+    return match["opponent_move"].tolist()
+
+
+# Two-sided 95% critical values of Student's t distribution, t_{0.975, df}, for
+# df = 1..30. Kept as a table so the package does not need SciPy.
+_T_CRITICAL_95 = (
+    12.706205, 4.302653, 3.182446, 2.776445, 2.570582,
+    2.446912, 2.364624, 2.306004, 2.262157, 2.228139,
+    2.200985, 2.178813, 2.160369, 2.144787, 2.131450,
+    2.119905, 2.109816, 2.100922, 2.093024, 2.085963,
+    2.079614, 2.073873, 2.068658, 2.063899, 2.059539,
+    2.055529, 2.051831, 2.048407, 2.045230, 2.042272,
+)
+_Z_975 = 1.959964
+
+
+def t_critical_95(df: int) -> float:
+    """Two-sided 95% critical value of Student's t distribution with ``df`` degrees of freedom.
+
+    Exact (to six decimals) for df <= 30; above that, a series expansion around the
+    normal quantile that stays within 1e-4 of the exact value.
+    """
+    if df < 1:
+        raise ValueError(f"df must be at least 1 (got {df})")
+    if df <= len(_T_CRITICAL_95):
+        return _T_CRITICAL_95[df - 1]
+    z = _Z_975
+    return (
+        z
+        + (z**3 + z) / (4 * df)
+        + (5 * z**5 + 16 * z**3 + 3 * z) / (96 * df**2)
+    )
+
+
+def _sample_std(values: pd.Series) -> float:
+    """Sample standard deviation across seeds; NaN when fewer than two values exist."""
+    valid = values.dropna()
+    return float(valid.std(ddof=1)) if len(valid) > 1 else float("nan")
+
+
+def _ci95_half_width(values: pd.Series) -> float:
+    """Half-width of a t-based 95% confidence interval for the mean across seeds.
+
+    NaN when fewer than two values exist: with one seed, variability between seeds
+    cannot be measured, so no interval is reported rather than a misleading zero.
+    """
+    valid = values.dropna()
+    n = len(valid)
+    if n < 2:
+        return float("nan")
+    return t_critical_95(n - 1) * float(valid.std(ddof=1)) / math.sqrt(n)
+
+
 def summarize(results: pd.DataFrame) -> pd.DataFrame:
     """Summarize final per-match performance across seeds.
 
-    Computes mean performance along with standard deviations and 95% confidence
-    intervals across independent seeds to capture variability.
+    For each opponent/agent pairing, reports the mean of the final-round metrics
+    across independent seeds, their sample standard deviation, and the half-width of
+    a 95% confidence interval for the mean, ``t_{0.975, S-1} * s / sqrt(S)``. The
+    t critical value replaces the normal 1.96, which understates the interval for
+    the small seed counts used here (for S = 5 it is 2.78).
+
+    The std and ci95 columns are NaN, meaning "not measurable", when fewer than two
+    seeds contribute a value: a single seed gives no information about variability.
     """
     final_rows = results.sort_values("round").groupby(["seed", "opponent", "agent"], as_index=False).tail(1)
 
     grouped = final_rows.groupby(["opponent", "agent"], as_index=False)
-    summary = grouped.agg(
+    return grouped.agg(
         mean_win_rate=("win_rate", "mean"),
-        std_win_rate=("win_rate", lambda s: float(s.std(ddof=1)) if len(s) > 1 else 0.0),
+        std_win_rate=("win_rate", _sample_std),
         mean_reward=("average_reward", "mean"),
-        std_reward=("average_reward", lambda s: float(s.std(ddof=1)) if len(s) > 1 else 0.0),
+        std_reward=("average_reward", _sample_std),
         mean_prediction_accuracy=("prediction_accuracy", "mean"),
-        std_prediction_accuracy=("prediction_accuracy", lambda s: float(s.std(ddof=1)) if len(s.dropna()) > 1 else 0.0),
+        std_prediction_accuracy=("prediction_accuracy", _sample_std),
         seeds=("seed", "nunique"),
+        ci95_win_rate=("win_rate", _ci95_half_width),
+        ci95_reward=("average_reward", _ci95_half_width),
+        ci95_prediction_accuracy=("prediction_accuracy", _ci95_half_width),
     )
-
-    # 95% Confidence Interval half-width: 1.96 * (std / sqrt(N))
-    n = summary["seeds"].astype(float)
-    summary["ci95_win_rate"] = np.where(
-        n > 1,
-        1.96 * (summary["std_win_rate"] / np.sqrt(n)),
-        0.0,
-    )
-    summary["ci95_reward"] = np.where(
-        n > 1,
-        1.96 * (summary["std_reward"] / np.sqrt(n)),
-        0.0,
-    )
-    summary["ci95_prediction_accuracy"] = np.where(
-        (n > 1) & summary["mean_prediction_accuracy"].notna(),
-        1.96 * (summary["std_prediction_accuracy"] / np.sqrt(n)),
-        float("nan"),
-    )
-    return summary
 
 
 def adaptation_latency(
