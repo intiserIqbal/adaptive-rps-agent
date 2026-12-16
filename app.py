@@ -64,15 +64,6 @@ st.markdown(
     .stMarkdown p, .stMarkdown li {{
         overflow-wrap: anywhere;
     }}
-    .home-intro img {{
-        display: block;
-        width: 80%;
-        max-width: 960px;
-        height: auto;
-        margin: 20px auto;
-        border: 2px solid #111111;
-        box-shadow: 4px 4px 0 #111111;
-    }}
     h1, h2, h3, .hero-title {{
         font-family: 'Silkscreen', 'Space Mono', monospace !important;
         letter-spacing: 1px;
@@ -224,8 +215,8 @@ def goto(page: str) -> None:
 # Live Arena helpers
 # ---------------------------------------------------------------------------
 def init_arena_agent(agent_choice: str, seed: int = 42):
-    if agent_choice == "Decayed Markov model (γ=0.85)":
-        return DecayMarkovAgent(seed=seed, gamma=0.85)
+    if agent_choice == "Decayed Markov model (γ=0.90)":
+        return DecayMarkovAgent(seed=seed, gamma=0.90)
     if agent_choice == "Second-order Markov model":
         return Markov2Agent(seed=seed)
     if agent_choice == "First-order Markov model":
@@ -416,14 +407,6 @@ if active_page == "Home":
                 help=None,
             )
 
-    intro_image = _data_uri("intro.gif")
-    if intro_image:
-        st.markdown(
-            "<div class='home-intro'>"
-            f"<img src='{intro_image}' alt='Adaptive RPS Agent introduction'>"
-            "</div>",
-            unsafe_allow_html=True,
-        )
 
     st.info(
         "Start with **Live Arena** to play. Choose **Benchmarks** to run repeatable "
@@ -444,7 +427,7 @@ elif active_page == "Live Arena":
             "Choose AI Opponent Model",
             options=[
                 "First-order Markov model",
-                "Decayed Markov model (γ=0.85)",
+                "Decayed Markov model (γ=0.90)",
                 "Second-order Markov model",
                 "Frequency model",
                 "Random baseline",

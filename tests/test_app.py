@@ -7,7 +7,7 @@ APP_PATH = Path(__file__).resolve().parents[1] / "app.py"
 
 def test_home_navigation_and_live_arena_move():
     app = AppTest.from_file(str(APP_PATH), default_timeout=30).run()
-    assert any("data:image/gif;base64," in markdown.value for markdown in app.markdown)
+    assert not any("data:image/gif;base64," in markdown.value for markdown in app.markdown)
 
     app.button(key="home_chip_LiveArena").click().run()
 
@@ -20,6 +20,12 @@ def test_home_navigation_and_live_arena_move():
         if (button.key or "").startswith("move_chip_")
     }
     assert move_buttons == {"Rock", "Paper", "Scissors"}
+
+    model_select = app.selectbox(key="arena_agent_select")
+    decayed_model = "Decayed Markov model (γ=0.90)"
+    assert decayed_model in model_select.options
+    model_select.set_value(decayed_model).run()
+    assert app.session_state["arena_agent"].gamma == 0.90
 
     app.button(key="move_chip_rock").click().run()
     assert len(app.session_state["arena_history"]) == 1
