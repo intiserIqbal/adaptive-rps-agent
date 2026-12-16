@@ -1,11 +1,55 @@
-"""Opponent models and agents. Each prediction uses only prior observations."""
+"""Opponent models and agents. Each prediction uses only prior observations.
+
+Agent contract (stateful)
+-------------------------
+Every agent here learns *only* through ``observe()``. Its model (counts, transitions,
+the previous move) lives inside the agent object and is updated one move at a time.
+``choose(history)`` accepts the opponent's move history so all agents share one
+signature, but none of them reads it: they do not rebuild their model from
+``history``. Callers must therefore follow this cycle every round:
+
+1. ``agent_move, predicted = agent.choose(history)`` -- before the opponent's move
+   for this round is revealed;
+2. reveal the opponent's move and score the round;
+3. ``agent.observe(opponent_move)`` -- exactly once, with that same move.
+
+Consequences of breaking the cycle:
+
+* Skipping ``observe()`` leaves the agent on stale state, however long ``history`` is.
+* Calling ``observe()`` twice for one round double-counts that move.
+* Reusing one agent for a second match carries its learned state over. Create a fresh
+  agent per match.
+* To inspect a finished match, replay its opponent moves into a fresh agent with
+  ``observe()``, one match at a time (see ``experiment.match_opponent_moves``).
+
+``experiment.run_match`` and the dashboard's Live Arena follow this contract.
+"""
 from __future__ import annotations
 
 import random
 from collections import Counter, defaultdict
 from collections.abc import Sequence
+from typing import Protocol
 
 from adaptive_rps.game import MOVES, Move, counter_move
+
+
+class Agent(Protocol):
+    """Interface shared by all agents; see the module docstring for the call order."""
+
+    name: str
+
+    def choose(self, history: Sequence[Move]) -> tuple[Move, Move | None]:
+        """Return ``(move to play, predicted opponent move or None)``.
+
+        Uses only state built by earlier ``observe()`` calls. ``history`` is accepted
+        for interface compatibility and is not used to rebuild the model.
+        """
+        ...
+
+    def observe(self, move: Move) -> None:
+        """Update the model with the opponent's move from the round just played."""
+        ...
 
 
 class RandomAgent:

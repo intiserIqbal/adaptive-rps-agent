@@ -55,3 +55,25 @@ def test_benchmark_shows_adaptation_and_exports_run_settings():
         "Download Adaptation Summary (CSV)" in button.label
         for button in app.get("download_button")
     )
+
+
+def test_model_brain_replays_one_benchmark_seed():
+    app = AppTest.from_file(str(APP_PATH), default_timeout=60).run()
+    app.session_state["bench_rounds_slider"] = 50
+    app.session_state["bench_seeds_slider"] = 3
+    app.session_state["bench_switch_slider"] = 20
+    app.session_state["bench_agents_select"] = ["First-order Markov model"]
+    app.radio(key="nav_radio").set_value("Benchmarks").run()
+    assert not app.exception
+
+    app.radio(key="nav_radio").set_value("Model Brain").run()
+    assert not app.exception
+
+    seed_box = app.selectbox(key="brain_seed")
+    assert seed_box.options == ["0", "1", "2"]
+    seed_box.set_value(2).run()
+    assert not app.exception
+
+    captions = [caption.value for caption in app.caption]
+    # 50 moves from one match, not 150 chained across all three seeds.
+    assert any("seed 2 of 3" in text and "50 observed moves" in text for text in captions)

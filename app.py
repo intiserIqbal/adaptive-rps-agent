@@ -13,6 +13,7 @@ import streamlit.components.v1 as components
 from adaptive_rps.experiment import (
     DEFAULT_AGENT_FACTORIES,
     evaluate_adaptation,
+    match_opponent_moves,
     run_experiments,
     summarize,
     summarize_adaptation,
@@ -612,6 +613,11 @@ elif active_page == "Benchmarks":
     st.caption(
         "Choose an opponent below to compare model learning curves. "
         "The shaded region shows one standard deviation across seeds."
+        + (
+            " With a single seed there is no variability to measure, so no band is drawn."
+            if results["seed"].nunique() < 2
+            else ""
+        )
     )
 
     opp_list = sorted(results["opponent"].unique())
@@ -779,13 +785,27 @@ elif active_page == "Benchmarks":
         st.altair_chart(pred_chart, use_container_width=True)
 
         st.markdown("##### Results table")
+        st.caption(
+            "ci95 columns are half-widths of a t-based 95% confidence interval for the mean "
+            "across seeds. Std and ci95 are left empty (shown as None) when fewer than two "
+            "seeds are available, because variability between seeds cannot be measured "
+            "from one match. The random baseline makes no predictions, so its accuracy "
+            "columns are empty too."
+        )
         st.dataframe(
-            summary.style.format({
-                "mean_win_rate": "{:.1%}",
-                "std_win_rate": "{:.1%}",
-                "mean_reward": "{:.3f}",
-                "mean_prediction_accuracy": "{:.1%}",
-            }),
+            summary.style.format(
+                {
+                    "mean_win_rate": "{:.1%}",
+                    "std_win_rate": "{:.1%}",
+                    "ci95_win_rate": "{:.1%}",
+                    "mean_reward": "{:.3f}",
+                    "std_reward": "{:.3f}",
+                    "ci95_reward": "{:.3f}",
+                    "mean_prediction_accuracy": "{:.1%}",
+                    "std_prediction_accuracy": "{:.1%}",
+                    "ci95_prediction_accuracy": "{:.1%}",
+                },
+            ),
             use_container_width=True,
             hide_index=True,
         )
@@ -851,13 +871,36 @@ elif active_page == "Model Brain":
         agent_results = benchmark_results[benchmark_results["agent"] == agent_name]
         available_opponents = sorted(agent_results["opponent"].unique())
         opponent_name = st.selectbox("Opponent", available_opponents)
-        match = agent_results[agent_results["opponent"] == opponent_name].sort_values("round")
+        opponent_results = agent_results[agent_results["opponent"] == opponent_name]
+        # Each seed is a separate match. Replay exactly one: chaining several seeds'
+        # moves would invent transitions between matches that never happened.
+        available_seeds = sorted(int(seed) for seed in opponent_results["seed"].unique())
+        if st.session_state.get("brain_seed") not in available_seeds:
+            # A new benchmark run may have fewer seeds than the one last inspected.
+            st.session_state.pop("brain_seed", None)
+        selected_seed = st.selectbox(
+            "Seed (one benchmark match)",
+            available_seeds,
+            key="brain_seed",
+            help="Each seed is an independent match. The model is rebuilt from this match only.",
+        )
+        observed_moves = match_opponent_moves(
+            benchmark_results, agent_name, opponent_name, selected_seed
+        )
+        seed_rows = opponent_results[opponent_results["seed"] == selected_seed]
+        agent_rng_seed = (
+            int(seed_rows["agent_rng_seed"].iloc[0])
+            if "agent_rng_seed" in seed_rows.columns
+            else 42
+        )
         agent_factory = dict(DEFAULT_AGENT_FACTORIES)[agent_name]
-        agent_to_inspect = agent_factory(seed=42)
-        observed_moves = match["opponent_move"].tolist()
+        agent_to_inspect = agent_factory(agent_rng_seed)
         for observed_move in observed_moves:
             agent_to_inspect.observe(observed_move)
-        source_label = f"Benchmark · {agent_name} vs. {opponent_name}"
+        source_label = (
+            f"Benchmark · {agent_name} vs. {opponent_name} · seed {selected_seed} "
+            f"of {len(available_seeds)}"
+        )
 
     st.caption(f"{source_label} · {len(observed_moves)} observed moves")
 
