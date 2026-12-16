@@ -22,7 +22,7 @@ This experiment investigates online opponent modeling in Rock-Paper-Scissors (RP
 
 ## 3. Evaluation Setup and Opponent Scenarios
 
-All agents are evaluated across four standardized opponent policies:
+All agents are evaluated across five standardized opponent policies:
 
 | Opponent Scenario | Description / Policy Distribution | Theoretical Exploitable Feature |
 | :--- | :--- | :--- |
@@ -30,6 +30,7 @@ All agents are evaluated across four standardized opponent policies:
 | **Biased (Rock-heavy)** | Fixed stationary distribution: $P(R)=0.7, P(P)=0.2, P(S)=0.1$. | Marginal frequency bias. |
 | **Cyclic Pattern** | Strict transition order: $R \to P \to S \to R \dots$ | First-order conditional transition probability. |
 | **Strategy Switch** | Round $1 \dots K$: Rock-heavy $(0.7, 0.2, 0.1)$.<br>Round $K+1 \dots N$: Scissors-heavy $(0.1, 0.2, 0.7)$. | Non-stationary distribution switch at round $K$. |
+| **Win-Stay, Lose-Shift** | Round 1 is uniform random. Afterwards it repeats its previous move after a win or draw, and after a loss switches uniformly at random to one of the two other moves. | Dependence on the previous round's outcome, which is partly predictable from the opponent's own previous move. |
 
 ---
 
@@ -38,6 +39,8 @@ All agents are evaluated across four standardized opponent policies:
 1. **Random Baseline (`RandomAgent`):** Selects moves uniformly at random. Produces no explicit move predictions (`prediction = None`); its prediction accuracy is treated as undefined, not zero.
 2. **Frequency Model (`FrequencyAgent`):** Maintains cumulative counts of observed opponent moves and counters the most frequent move $\operatorname{argmax}_{m} C(m)$, with ties broken uniformly at random.
 3. **First-Order Markov Model (`MarkovAgent`):** Tracks transition frequencies $C(m_{t-1}, m_t)$. Conditioned on the opponent's previous move $m_{t-1}$, it predicts $\operatorname{argmax}_{m} C(m_{t-1}, m)$ and selects the corresponding counter-move. Falls back to global frequencies when no transition history exists.
+4. **Decayed Markov Model (`DecayMarkovAgent`, $\gamma = 0.90$):** A first-order Markov model whose transition and global counts are multiplied by $\gamma \in (0, 1)$ before each new observation is added, so a move observed $j$ rounds ago has weight $\gamma^{j}$. Old evidence fades and the model can track strategy changes. With $\gamma = 0.90$ the effective memory is about $1/(1-\gamma) = 10$ rounds. It uses the same global-frequency fallback and random tie-breaking as the first-order model.
+5. **Second-Order Markov Model (`Markov2Agent`):** Conditions on the opponent's last two moves and predicts $\operatorname{argmax}_{m} C(m_{t-2}, m_{t-1}, m)$. When that two-move context is unseen it falls back to first-order transitions, then to global frequencies. Ties are broken uniformly at random.
 
 ---
 
@@ -89,7 +92,7 @@ To maintain experimental validity:
 * **95% Confidence Interval (Half-width):** a Student's $t$ interval for the mean across seeds,
   $$\text{CI}_{95} = t_{0.975,\,S-1} \cdot \frac{s}{\sqrt{S}}$$
   The $t$ critical value is used instead of the normal value 1.96 because the seed counts are small. For example, $t_{0.975,4} = 2.78$ at $S = 5$, so 1.96 would make the interval about 30% too narrow. The interval assumes the per-seed results are roughly normally distributed, and it is an approximation for bounded metrics such as win rate.
-* **Single seed:** with $S = 1$, between-seed variability cannot be measured. The standard deviation and CI are reported as unavailable (`NaN`, shown as "n/a" in the dashboard), not as zero, which would wrongly suggest certainty. A metric that is undefined for every seed, such as the random baseline's prediction accuracy, also has no std or CI.
+* **Single seed:** with $S = 1$, between-seed variability cannot be measured. The standard deviation and CI are reported as unavailable (`NaN`, an empty cell shown as "None" in the dashboard's results table), not as zero, which would wrongly suggest certainty. A metric that is undefined for every seed, such as the random baseline's prediction accuracy, also has no std or CI.
 
 ---
 

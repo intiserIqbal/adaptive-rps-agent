@@ -787,8 +787,10 @@ elif active_page == "Benchmarks":
         st.markdown("##### Results table")
         st.caption(
             "ci95 columns are half-widths of a t-based 95% confidence interval for the mean "
-            "across seeds. Std and ci95 show n/a when fewer than two seeds are available, "
-            "because variability between seeds cannot be measured from one match."
+            "across seeds. Std and ci95 are left empty (shown as None) when fewer than two "
+            "seeds are available, because variability between seeds cannot be measured "
+            "from one match. The random baseline makes no predictions, so its accuracy "
+            "columns are empty too."
         )
         st.dataframe(
             summary.style.format(
@@ -803,7 +805,6 @@ elif active_page == "Benchmarks":
                     "std_prediction_accuracy": "{:.1%}",
                     "ci95_prediction_accuracy": "{:.1%}",
                 },
-                na_rep="n/a",
             ),
             use_container_width=True,
             hide_index=True,
