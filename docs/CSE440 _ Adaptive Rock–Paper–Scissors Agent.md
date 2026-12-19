@@ -4,7 +4,7 @@
 
 *Project overview, research plan, and AI-assisted software engineering standards*
 
-GitHub: [intiserIqbal/adaptive-rps-agent: This repo contains project information related to CSE440, Artificial Intelligence offered by North South University.](https://github.com/intiserIqbal/adaptive-rps-agent)
+GitHub: [intiserIqbal/adaptive-rps-agent: This repo contains project information about our required course project that me and my teammates decided to work on related to our course, CSE440, Artificial Intelligence offered by North South University.](https://github.com/intiserIqbal/adaptive-rps-agent)
 
 # **Purpose of this document**
 
